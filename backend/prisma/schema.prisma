@@ -1,0 +1,206 @@
+
+generator client {
+  provider = "prisma-client"
+  output   = "../generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// TABLE 1: STAFF USERS
+model User {
+  id           BigInt   @id @default(autoincrement())
+  fullName     String   @map("full_name") @db.VarChar(150)
+  username     String?  @db.VarChar(80)
+  email        String?  @db.VarChar(255)
+  passwordHash String   @map("password_hash") @db.Text
+  role         String   @db.VarChar(20)
+  isActive     Boolean  @default(true) @map("is_active")
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  registeredComplaints Complaint[] @relation("RegisteredBy")
+  approvals             Approval[]
+  auditLogs             AuditLog[]
+
+  @@map("users")
+}
+
+// TABLE 2: CITIZENS
+model Citizen {
+  id                BigInt   @id @default(autoincrement())
+  citizenReferenceNo String? @unique @map("citizen_reference_no") @db.VarChar(40)
+  fullName          String   @map("full_name") @db.VarChar(150)
+  mobileNumber      String?  @map("mobile_number") @db.VarChar(20)
+  email             String?  @db.VarChar(255)
+  address           String?  @db.Text
+  village           String?  @db.VarChar(100)
+  mandal            String?  @db.VarChar(100)
+  district          String?  @db.VarChar(100)
+  pinCode           String?  @map("pin_code") @db.VarChar(10)
+  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  complaints Complaint[]
+
+  @@map("citizens")
+}
+
+// TABLE 3: COMPLAINTS
+model Complaint {
+  id                       BigInt    @id @default(autoincrement())
+  citizenId                BigInt    @map("citizen_id")
+  registeredBy             BigInt    @map("registered_by")
+  complaintDescription     String?   @map("complaint_description") @db.Text
+  inputType                String    @map("input_type") @db.VarChar(10)
+  language                 String?   @db.VarChar(10)
+  transcribedText          String?   @map("transcribed_text") @db.Text
+  extractedEntities        Json?     @map("extracted_entities") @db.JsonB
+  classificationConfidence Decimal?  @map("classification_confidence") @db.Decimal(5, 4)
+  categoryId               BigInt?   @map("category_id")
+  recommendedDepartmentId  BigInt?   @map("recommended_department_id")
+  grievanceVillage         String?   @map("grievance_village") @db.VarChar(100)
+  grievanceMandal          String?   @map("grievance_mandal") @db.VarChar(100)
+  grievanceDistrict        String?   @map("grievance_district") @db.VarChar(100)
+  processingStatus         String    @default("PENDING") @map("processing_status") @db.VarChar(20)
+  processingError          String?   @map("processing_error") @db.Text
+  createdAt                DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt                DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  citizen              Citizen @relation(fields: [citizenId], references: [id])
+  registeringUser      User    @relation("RegisteredBy", fields: [registeredBy], references: [id])
+  category             GrievanceCategory? @relation(fields: [categoryId], references: [id])
+  recommendedDepartment Department? @relation(fields: [recommendedDepartmentId], references: [id])
+
+  generatedLetter GeneratedLetter?
+  approvals       Approval[]
+  processingLogs  ComplaintProcessingLog[]
+
+  @@index([citizenId])
+  @@index([registeredBy])
+  @@index([categoryId])
+  @@index([recommendedDepartmentId])
+  @@index([processingStatus])
+  @@map("complaints")
+}
+
+// TABLE 4: GRIEVANCE CATEGORIES
+model GrievanceCategory {
+  id           BigInt  @id @default(autoincrement())
+  categoryCode String  @unique @map("category_code") @db.VarChar(50)
+  categoryName String  @map("category_name") @db.VarChar(150)
+  description  String? @db.Text
+  isActive     Boolean @default(true) @map("is_active")
+
+  complaints Complaint[]
+  mappings   DepartmentMapping[]
+
+  @@map("grievance_categories")
+}
+
+// TABLE 5: DEPARTMENTS
+model Department {
+  id             BigInt  @id @default(autoincrement())
+  departmentName String  @map("department_name") @db.VarChar(180)
+  departmentCode String? @map("department_code") @db.VarChar(50)
+  description    String? @db.Text
+  isActive       Boolean @default(true) @map("is_active")
+
+  complaints Complaint[]
+  mappings   DepartmentMapping[]
+
+  @@map("departments")
+}
+
+// TABLE 6: DEPARTMENT MAPPINGS
+model DepartmentMapping {
+  id           BigInt  @id @default(autoincrement())
+  categoryId   BigInt  @map("category_id")
+  departmentId BigInt  @map("department_id")
+  isPrimary    Boolean @default(false) @map("is_primary")
+  isActive     Boolean @default(true) @map("is_active")
+
+  category   GrievanceCategory @relation(fields: [categoryId], references: [id])
+  department Department        @relation(fields: [departmentId], references: [id])
+
+  @@unique([categoryId, departmentId])
+  @@index([departmentId])
+  @@map("department_mappings")
+}
+
+// TABLE 7: GENERATED LETTERS
+model GeneratedLetter {
+  id               BigInt   @id @default(autoincrement())
+  complaintId      BigInt   @unique @map("complaint_id")
+  approvalId       BigInt   @map("approval_id")
+  language         String   @db.VarChar(10)
+  subject          String   @db.VarChar(300)
+  recipient        String?  @db.Text
+  letterBody       String   @map("letter_body") @db.Text
+  generatedContent Json?    @map("generated_content") @db.JsonB
+  generatedBy      String   @map("generated_by") @db.VarChar(20)
+  pdfStorageKey    String?  @map("pdf_storage_key") @db.Text
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  complaint Complaint @relation(fields: [complaintId], references: [id])
+  approval  Approval  @relation(fields: [approvalId, complaintId], references: [id, complaintId])
+
+  @@map("generated_letters")
+}
+
+// TABLE 8: APPROVALS
+model Approval {
+  id           BigInt   @id @default(autoincrement())
+  complaintId  BigInt   @map("complaint_id")
+  officerUserId BigInt  @map("officer_user_id")
+  decision     String   @db.VarChar(30)
+  comments     String?  @db.Text
+  reviewedAt   DateTime @default(now()) @map("reviewed_at") @db.Timestamptz(6)
+
+  complaint Complaint @relation(fields: [complaintId], references: [id])
+  officer   User      @relation(fields: [officerUserId], references: [id])
+  generatedLetters GeneratedLetter[]
+
+  // Required for the composite relationship from generated_letters.
+  @@unique([id, complaintId])
+  @@index([complaintId])
+  @@index([officerUserId])
+  @@map("approvals")
+}
+
+// TABLE 9: AUDIT LOGS
+model AuditLog {
+  id         BigInt   @id @default(autoincrement())
+  userId     BigInt?  @map("user_id")
+  action     String   @db.VarChar(100)
+  entityType String   @map("entity_type") @db.VarChar(50)
+  entityId   String   @map("entity_id") @db.VarChar(80)
+  details    Json?    @db.JsonB
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user User? @relation(fields: [userId], references: [id])
+
+  @@index([userId])
+  @@index([entityType, entityId])
+  @@map("audit_logs")
+}
+
+// TABLE 10: COMPLAINT PROCESSING LOGS
+model ComplaintProcessingLog {
+  id                BigInt    @id @default(autoincrement())
+  complaintId       BigInt    @map("complaint_id")
+  processingStage   String    @map("processing_stage") @db.VarChar(50)
+  status            String    @db.VarChar(20)
+  errorMessage      String?   @map("error_message") @db.Text
+  processingDetails Json?     @map("processing_details") @db.JsonB
+  startedAt         DateTime  @default(now()) @map("started_at") @db.Timestamptz(6)
+  completedAt       DateTime? @map("completed_at") @db.Timestamptz(6)
+
+  complaint Complaint @relation(fields: [complaintId], references: [id])
+
+  @@index([complaintId])
+  @@index([processingStage])
+  @@map("complaint_processing_logs")
+}
